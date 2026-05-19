@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Q-Learning Convergence Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Syne:wght@400;600;800&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg:        #0d0f14;
+    --panel:     #13161e;
+    --border:    #1f2430;
+    --accent:    #4f8ef7;
+    --accent2:   #ff5e5e;
+    --muted:     #3a3f50;
+    --text:      #d6dce8;
+    --text-dim:  #5a6070;
+    --green:     #3effa3;
+    --mono:      'IBM Plex Mono', monospace;
+    --sans:      'Syne', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+
+  /* Subtle grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px;
+    opacity: 0.35;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .dashboard {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 860px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 24px 80px rgba(0,0,0,0.6), 0 0 0 1px rgba(79,142,247,0.08);
+  }
+
+  /* ── Header ── */
+  .header {
+    padding: 28px 32px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+
+  .header-left h1 {
+    font-family: var(--sans);
+    font-size: 1.45rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: #fff;
+  }
+
+  .header-left .subtitle {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    color: var(--text-dim);
+    margin-top: 5px;
+    letter-spacing: 0.04em;
+  }
+
+  .stats-row {
+    display: flex;
+    gap: 24px;
+    align-items: flex-start;
+  }
+
+  .stat-card {
+    text-align: right;
+  }
+
+  .stat-card .label {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.08em;
+    color: var(--text-dim);
+    text-transform: uppercase;
+  }
+
+  .stat-card .value {
+    font-family: var(--mono);
+    font-size: 1.7rem;
+    font-weight: 600;
+    line-height: 1.1;
+    margin-top: 2px;
+    transition: all 0.3s ease;
+  }
+
+  .stat-card.eps-stat .value { color: var(--accent); }
+  .stat-card.ucb-stat .value { color: var(--accent2); }
+
+  /* ── Chart area ── */
+  .chart-wrap {
+    padding: 28px 32px 16px;
+    position: relative;
+  }
+
+  .chart-wrap canvas {
+    border-radius: 8px;
+  }
+
+  /* Loading overlay */
+  .loading-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(13,15,20,0.82);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    z-index: 10;
+    border-radius: 8px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+
+  .loading-overlay.active {
+    opacity: 1;
+    pointer-events: all;
+  }
+
+  .spinner {
+    width: 36px;
+    height: 36px;
+    border: 3px solid var(--muted);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .loading-text {
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    color: var(--text-dim);
+    letter-spacing: 0.06em;
+  }
+
+  /* ── Controls ── */
+  .controls {
+    padding: 20px 32px 28px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 32px;
+    flex-wrap: wrap;
+  }
+
+  .slider-group {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex: 1;
+    min-width: 200px;
+  }
+
+  .slider-label {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--text-dim);
+    white-space: nowrap;
+    min-width: 90px;
+  }
+
+  .slider-label span {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  input[type=range] {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 1;
+    height: 4px;
+    background: var(--muted);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid var(--panel);
+    box-shadow: 0 0 0 1px var(--accent);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  input[type=range]:hover::-webkit-slider-thumb {
+    transform: scale(1.25);
+    box-shadow: 0 0 10px var(--accent);
+  }
+
+  .slider-group.ucb-group input[type=range]::-webkit-slider-thumb {
+    background: var(--accent2);
+    box-shadow: 0 0 0 1px var(--accent2);
+  }
+
+  .slider-group.ucb-group input[type=range]:hover::-webkit-slider-thumb {
+    box-shadow: 0 0 10px var(--accent2);
+  }
+
+  /* Rerun button */
+  .btn-rerun {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 10px 24px;
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--muted);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .btn-rerun:hover {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    box-shadow: 0 0 20px rgba(79,142,247,0.3);
+  }
+
+  .btn-rerun:active { transform: scale(0.97); }
+
+  /* Live badge on UCB slider */
+  .live-badge {
+    font-family: var(--mono);
+    font-size: 0.58rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(255,94,94,0.15);
+    color: var(--accent2);
+    border: 1px solid rgba(255,94,94,0.3);
+    flex-shrink: 0;
+  }
+
+  /* Stat card updating pulse */
+  .stat-card .value.updating {
+    opacity: 0.45;
+    animation: pulse 0.6s ease infinite alternate;
+  }
+  @keyframes pulse { from { opacity: 0.45; } to { opacity: 0.9; } }
+
+  /* Tiny inline spinner next to stat */
+  .stat-spinner {
+    display: inline-block;
+    width: 10px; height: 10px;
+    border: 2px solid rgba(255,94,94,0.3);
+    border-top-color: var(--accent2);
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+    margin-left: 6px;
+    vertical-align: middle;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .stat-spinner.active { opacity: 1; }
+
+  /* Legend dots */
+  .legend {
+    display: flex;
+    gap: 18px;
+    padding: 0 32px 0;
+    margin-bottom: -8px;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    color: var(--text-dim);
+  }
+
+  .legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  /* Runs badge */
+  .runs-note {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    color: var(--text-dim);
+    padding: 0 32px 14px;
+    letter-spacing: 0.04em;
+  }
+</style>
+</head>
+<body>
+
+<div class="dashboard">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="header-left">
+      <h1>Q-Learning Convergence</h1>
+      <div class="subtitle" id="subtitle">Convergence after 30000 iterations &nbsp;·&nbsp; Running…</div>
+    </div>
+    <div class="stats-row">
+      <div class="stat-card eps-stat">
+        <div class="label">Final ε-Greedy MAE</div>
+        <div class="value" id="stat-eps">—</div>
+      </div>
+      <div class="stat-card ucb-stat">
+        <div class="label">Final UCB MAE <span class="stat-spinner" id="ucb-spinner"></span></div>
+        <div class="value" id="stat-ucb">—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Legend -->
+  <div class="legend">
+    <div class="legend-item"><div class="legend-dot" style="background:var(--accent)"></div>ε-Greedy</div>
+    <div class="legend-item"><div class="legend-dot" style="background:var(--accent2)"></div>UCB</div>
+  </div>
+
+  <!-- Chart -->
+  <div class="chart-wrap">
+    <canvas id="chart" height="300"></canvas>
+    <div class="loading-overlay" id="loading">
+      <div class="spinner"></div>
+      <div class="loading-text">RUNNING SIMULATION…</div>
+    </div>
+  </div>
+
+  <div class="runs-note" id="runs-note">Averaged over 10 independent runs</div>
+
+  <!-- Controls -->
+  <div class="controls">
+    <div class="slider-group">
+      <div class="slider-label">ε (Epsilon) <span id="eps-val">0.3</span></div>
+      <input type="range" id="eps-slider" min="0" max="1" step="0.01" value="0.3"/>
+    </div>
+    <div class="slider-group ucb-group">
+      <div class="slider-label">UCB c &nbsp;<span id="ucb-val">4</span> <span class="live-badge">live</span></div>
+      <input type="range" id="ucb-slider" min="0" max="200" step="0.5" value="4"/>
+    </div>
+    <button class="btn-rerun" id="btn-rerun">⟳ Rerun Simulation</button>
+  </div>
+
+</div>
+
+<script>
+// ── MDP Definition ──────────────────────────────────────────────────────────
+const NUM_S = 5, NUM_A = 2, GAMMA = 0.9;
+const DEFAULT_EPS = 0.3, DEFAULT_C = 4.0;
+
+const P1 = [
+  [0.1502,0.0400,0.4156,0.0300,0.3642],
+  [0.4000,0.3500,0.0800,0.1200,0.0500],
+  [0.5276,0.0400,0.3991,0.0200,0.0133],
+  [0.0500,0.1000,0.1500,0.2000,0.5000],
+  [0.0191,0.0100,0.0897,0.0300,0.8512],
+];
+const P2 = [
+  [0.7196,0.0500,0.0903,0.0100,0.1301],
+  [0.5500,0.2000,0.0500,0.0800,0.1200],
+  [0.1903,0.0100,0.1663,0.0100,0.6234],
+  [0.2000,0.0500,0.1500,0.1000,0.5000],
+  [0.2501,0.0100,0.3901,0.0300,0.3198],
+];
+const R = [
+  [0.4580,0.9631],[0.5100,0.8100],[0.6508,0.7963],[0.6710,0.6061],[0.6873,0.5057],
+];
+const P = [P1, P2];
+const Rmax = Math.max(...R.flat());
+
+// ── Sampling ────────────────────────────────────────────────────────────────
+function sampleNext(state, action) {
+  const probs = P[action][state];
+  let r = Math.random(), cum = 0;
+  for (let s = 0; s < NUM_S; s++) { cum += probs[s]; if (r < cum) return s; }
+  return NUM_S - 1;
+}
+
+// ── Value Iteration ─────────────────────────────────────────────────────────
+function computeQStar() {
+  const Q = Array.from({length: NUM_S}, () => [0, 0]);
+  const V = new Array(NUM_S).fill(0);
+  for (let i = 0; i < 2000; i++) {
+    for (let s = 0; s < NUM_S; s++) {
+      Q[s][0] = R[s][0] + GAMMA * P1[s].reduce((a,p,ns) => a + p*V[ns], 0);
+      Q[s][1] = R[s][1] + GAMMA * P2[s].reduce((a,p,ns) => a + p*V[ns], 0);
+      V[s] = Math.max(Q[s][0], Q[s][1]);
+    }
+  }
+  return Q;
+}
+
+// ── Action Selection ─────────────────────────────────────────────────────────
+function chooseEps(state, Q, eps) {
+  if (Math.random() < eps) return Math.floor(Math.random() * NUM_A);
+  return Q[state][0] >= Q[state][1] ? 0 : 1;
+}
+function chooseUCB(state, Q, n, N, c) {
+  const u = [0,1].map(a => Q[state][a] + c * Math.sqrt(Math.log(n+1) / (N[state][a]+1)));
+  return u[0] >= u[1] ? 0 : 1;
+}
+
+// ── Core Q-Learning ──────────────────────────────────────────────────────────
+const T = 30000, ALPHA = 0.02, NUM_RUNS = 10, SAMPLE_STEP = 150;
+const Qstar = computeQStar();
+const Vmax  = Rmax / (1 - GAMMA);
+
+function meanAbsErr(Q) {
+  let s = 0;
+  for (let st = 0; st < NUM_S; st++)
+    for (let a = 0; a < NUM_A; a++) s += Math.abs(Q[st][a] - Qstar[st][a]);
+  return s / (NUM_S * NUM_A);
+}
+
+function runQL_eps(eps) {
+  const sum = new Float64Array(T);
+  for (let r = 0; r < NUM_RUNS; r++) {
+    const Q = Array.from({length: NUM_S}, () => [0, 0]);
+    let state = Math.floor(Math.random() * NUM_S);
+    for (let n = 0; n < T; n++) {
+      const a  = chooseEps(state, Q, eps);
+      const ns = sampleNext(state, a);
+      const vn = Math.min(Vmax, Math.max(Q[ns][0], Q[ns][1]));
+      Q[state][a] += ALPHA * (R[state][a] + GAMMA * vn - Q[state][a]);
+      sum[n] += meanAbsErr(Q);
+      state = ns;
+    }
+  }
+  return downsample(sum);
+}
+
+function runQL_ucb(c) {
+  const sum = new Float64Array(T);
+  for (let r = 0; r < NUM_RUNS; r++) {
+    const Q = Array.from({length: NUM_S}, () => [0, 0]);
+    const N = Array.from({length: NUM_S}, () => [0, 0]);
+    let state = Math.floor(Math.random() * NUM_S);
+    for (let n = 0; n < T; n++) {
+      const a  = chooseUCB(state, Q, n, N, c);
+      const ns = sampleNext(state, a);
+      N[state][a]++;
+      const vn = Math.min(Vmax, Math.max(Q[ns][0], Q[ns][1]));
+      Q[state][a] += ALPHA * (R[state][a] + GAMMA * vn - Q[state][a]);
+      sum[n] += meanAbsErr(Q);
+      state = ns;
+    }
+  }
+  return downsample(sum);
+}
+
+function downsample(sum) {
+  const pts = [];
+  for (let i = 0; i < T; i += SAMPLE_STEP) pts.push(sum[i] / NUM_RUNS);
+  pts.push(sum[T-1] / NUM_RUNS);
+  return pts;
+}
+
+function makeLabels() {
+  const l = [];
+  for (let i = 0; i < T; i += SAMPLE_STEP) l.push(i);
+  l.push(T - 1);
+  return l;
+}
+
+// ── Chart Setup ──────────────────────────────────────────────────────────────
+const ctx = document.getElementById('chart').getContext('2d');
+const chartData = {
+  labels: makeLabels(),
+  datasets: [
+    { label: 'ε-Greedy', data: [], borderColor: '#4f8ef7', backgroundColor: 'rgba(79,142,247,0.07)',
+      fill: true, borderWidth: 2, tension: 0.35, pointRadius: 0 },
+    { label: 'UCB',      data: [], borderColor: '#ff5e5e', backgroundColor: 'rgba(255,94,94,0.05)',
+      fill: true, borderWidth: 2, tension: 0.35, pointRadius: 0 }
+  ]
+};
+const myChart = new Chart(ctx, {
+  type: 'line', data: chartData,
+  options: {
+    responsive: true,
+    animation: { duration: 400, easing: 'easeOutCubic' },
+    interaction: { mode: 'index', intersect: false },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: '#1a1e2b', borderColor: '#2a2f3f', borderWidth: 1,
+        titleColor: '#7a8499', bodyColor: '#d6dce8',
+        titleFont: { family: "'IBM Plex Mono',monospace", size: 11 },
+        bodyFont:  { family: "'IBM Plex Mono',monospace", size: 12 },
+        padding: 10,
+        callbacks: {
+          title: items => `Iteration: ${Number(items[0].label).toLocaleString()}`,
+          label: item  => ` ${item.dataset.label}: ${item.parsed.y.toFixed(4)}`
+        }
+      }
+    },
+    scales: {
+      x: { type: 'linear',
+        grid: { color: 'rgba(255,255,255,0.04)' },
+        ticks: { color:'#5a6070', font:{family:"'IBM Plex Mono',monospace",size:10},
+                 maxTicksLimit:7, callback: v => Number(v).toLocaleString() },
+        title: { display:true, text:'Training Iterations',
+                 color:'#5a6070', font:{family:"'IBM Plex Mono',monospace",size:11} }
+      },
+      y: {
+        grid: { color: 'rgba(255,255,255,0.04)' },
+        ticks: { color:'#5a6070', font:{family:"'IBM Plex Mono',monospace",size:10} },
+        title: { display:true, text:'Mean Absolute Error (MAE)',
+                 color:'#5a6070', font:{family:"'IBM Plex Mono',monospace",size:11} }
+      }
+    }
+  }
+});
+
+// ── UI Elements ──────────────────────────────────────────────────────────────
+const loading    = document.getElementById('loading');
+const btnRerun   = document.getElementById('btn-rerun');
+const statEps    = document.getElementById('stat-eps');
+const statUCB    = document.getElementById('stat-ucb');
+const ucbSpinner = document.getElementById('ucb-spinner');
+const subtitle   = document.getElementById('subtitle');
+const epsSlider  = document.getElementById('eps-slider');
+const ucbSlider  = document.getElementById('ucb-slider');
+const epsVal     = document.getElementById('eps-val');
+const ucbVal     = document.getElementById('ucb-val');
+
+let currentEps = DEFAULT_EPS, currentC = DEFAULT_C;
+
+function fmtC(c) { return c % 1 === 0 ? String(c) : c.toFixed(1); }
+
+function updateSubtitle() {
+  subtitle.textContent =
+    `Convergence after ${T.toLocaleString()} iterations  ·  c = ${fmtC(currentC)}  ·  ε = ${currentEps.toFixed(2)}`;
+}
+
+// ── Full overlay loading (used only for both-curve reruns) ───────────────────
+function setFullLoading(on) {
+  loading.classList.toggle('active', on);
+  btnRerun.disabled = on;
+}
+
+// ── UCB live indicator (small spinner in stat card) ──────────────────────────
+function setUCBUpdating(on) {
+  ucbSpinner.classList.toggle('active', on);
+  statUCB.classList.toggle('updating', on);
+}
+
+// ── Chart updaters ───────────────────────────────────────────────────────────
+function applyEps(data) {
+  chartData.datasets[0].data = data;
+  myChart.update();
+  statEps.textContent = data[data.length - 1].toFixed(4);
+}
+
+function applyUCB(data) {
+  chartData.datasets[1].data = data;
+  myChart.update();
+  statUCB.textContent = data[data.length - 1].toFixed(4);
+}
+
+// ── Full initial / reset run ─────────────────────────────────────────────────
+async function runBoth() {
+  setFullLoading(true);
+  updateSubtitle();
+  await new Promise(r => setTimeout(r, 30));   // paint overlay first
+  applyEps(runQL_eps(currentEps));
+  applyUCB(runQL_ucb(currentC));
+  setFullLoading(false);
+}
+
+// ── Live UCB update (debounced, no full overlay) ─────────────────────────────
+let ucbDebounce = null;
+async function liveUpdateUCB() {
+  setUCBUpdating(true);
+  updateSubtitle();
+  await new Promise(r => setTimeout(r, 10));   // tiny yield
+  applyUCB(runQL_ucb(currentC));
+  setUCBUpdating(false);
+}
+
+// ── Live ε update (debounced) ─────────────────────────────────────────────────
+let epsDebounce = null;
+async function liveUpdateEps() {
+  updateSubtitle();
+  await new Promise(r => setTimeout(r, 10));
+  applyEps(runQL_eps(currentEps));
+}
+
+// ── Event Listeners ──────────────────────────────────────────────────────────
+
+// c slider → real-time UCB update
+ucbSlider.addEventListener('input', () => {
+  currentC = parseFloat(ucbSlider.value);
+  ucbVal.textContent = fmtC(currentC);
+  clearTimeout(ucbDebounce);
+  ucbDebounce = setTimeout(liveUpdateUCB, 220);   // 220 ms debounce
+});
+
+// ε slider → real-time ε-greedy update
+epsSlider.addEventListener('input', () => {
+  currentEps = parseFloat(epsSlider.value);
+  epsVal.textContent = currentEps.toFixed(2);
+  clearTimeout(epsDebounce);
+  epsDebounce = setTimeout(liveUpdateEps, 220);
+});
+
+// Rerun button → reset both params to defaults + full rerun
+btnRerun.addEventListener('click', () => {
+  currentC   = DEFAULT_C;
+  currentEps = DEFAULT_EPS;
+  ucbSlider.value = DEFAULT_C;
+  epsSlider.value = DEFAULT_EPS;
+  ucbVal.textContent = fmtC(DEFAULT_C);
+  epsVal.textContent = DEFAULT_EPS.toFixed(2);
+  runBoth();
+});
+
+// Initial run
+runBoth();
+</script>
+</body>
+</html>
